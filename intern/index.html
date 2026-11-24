@@ -747,7 +747,7 @@ body.vorfuehren .re-zurueck-klein:hover{ opacity: 1; background: rgba(255,255,25
         <div class="hinweis">
           Jedes Projekt hat eine Objektliste und eigene Rechenvorgaben. Solange ein Projekt
           auf <b>Entwurf</b> steht, erscheint es nicht in der Auswahl des Rechenblatts.
-          Ein Klick auf eine Kachel öffnet die Preisliste des Projekts. Löschen: Projekt zuerst auf Entwurf setzen, dann „Löschen …“.
+          Ein Klick auf eine Kachel öffnet die Preisliste des Projekts; dort lässt sich unter „Gilt für das ganze Projekt“ auch der Projektname ändern. Löschen: Projekt zuerst auf Entwurf setzen, dann „Löschen …“.
         </div>
 
         <div class="projekte" id="projektkarten"></div>
@@ -830,8 +830,8 @@ body.vorfuehren .re-zurueck-klein:hover{ opacity: 1; background: rgba(255,255,25
           <div class="panel-kopf">Gilt für das ganze Projekt</div>
           <div class="panel-koerper">
             <div class="raster">
+              <div class="zeile"><span class="bez">Projektname <small>intern · jederzeit änderbar</small></span><input class="wert wert--links" id="p-name" maxlength="120"></div>
               <div class="zeile"><span class="bez">Projektname für die Website <small>leer = wie Projektname</small></span><input class="wert wert--links" id="p-webname" maxlength="120" placeholder="wie Projektname"></div>
-              <div></div>
               <div class="zeile"><span class="bez">Bundesland <small>bestimmt die Grunderwerbsteuer</small></span><select class="wert wert--rechts" id="p-land"></select></div>
               <div class="zeile"><span class="bez">Grunderwerbsteuer</span><input class="wert" id="p-grest" readonly></div>
               <div class="zeile"><span class="bez">Beratungshonorar <small>Außenprovision netto, zzgl. MwSt · 0 = keine</small></span><input class="wert" id="p-honorar"></div>
@@ -1469,7 +1469,9 @@ function zeichneKopf(){
 /* Ungespeicherte Änderungen in der Preisliste nicht stillschweigend verwerfen */
 function plOffen(){
   var tb = $('pl-zeilen');
-  return S.tafel === 'preisliste' && !!tb && !!tb.querySelector('tr.geaendert, tr.loeschen');
+  var p = projekt(), pn = $('p-name');
+  return S.tafel === 'preisliste' && ((!!tb && !!tb.querySelector('tr.geaendert, tr.loeschen')) ||
+    (!!p && !!pn && pn.value.trim() !== (p.deckname || '').trim()));
 }
 function darfVerlassen(){
   if (!plOffen()) return true;
@@ -1990,10 +1992,11 @@ $('pl-excel').addEventListener('click', function(){
 });
 
 function zeichneProjektfelder(p){
-  var felder = ['p-webname','p-land','p-honorar','p-afa','p-wert','p-miete'];
+  var felder = ['p-name','p-webname','p-land','p-honorar','p-afa','p-wert','p-miete'];
   felder.forEach(function(id){ var f = $(id); if (f.tagName === 'SELECT') f.disabled = !p || !S.admin; else f.readOnly = !p || !S.admin; });
   if (!p){ felder.concat(['p-grest','p-honorar-brutto']).forEach(function(id){ $(id).value = ''; }); return; }
   $('p-land').value = p.bundesland || '';
+  $('p-name').value = p.deckname || '';
   $('p-webname').value = p.web_name || '';
   $('p-grest').value = p.bundesland && S.grest[p.bundesland] !== undefined ? mitEinheit(S.grest[p.bundesland], '%', 1) : '';
   PROJEKTFELD.forEach(function(f){
@@ -2019,6 +2022,11 @@ $('p-land').addEventListener('change', function(){
 async function speicherePreisliste(){
   var p = projekt(); if (!p) return 0;
   var zaehler = 0;
+  /* Projektname prüfen, bevor irgendetwas gespeichert wird */
+  var neuName = $('p-name').value.trim();
+  if (!neuName) throw new Error('Bitte einen Projektnamen eintragen');
+  if (neuName !== p.deckname && S.projekte.some(function(x){ return x.id !== p.id && x.deckname.trim().toLowerCase() === neuName.toLowerCase(); }))
+    throw new Error('Den Projektnamen „' + neuName + '“ gibt es schon');
   /* 1. geänderte Zeilen */
   /* 0. markierte Einheiten löschen */
   var weg = Array.prototype.slice.call($('pl-zeilen').querySelectorAll('tr.loeschen[data-id]'))
@@ -2062,6 +2070,10 @@ async function speicherePreisliste(){
   }
 
   /* 2. Projektfelder */
+  if (neuName !== p.deckname){
+    await pruefe(await sb.from('projekte').update({ deckname: neuName }).eq('id', p.id).select());
+    zaehler++;
+  }
   var wn = $('p-webname').value.trim() || null;
   if (wn !== (p.web_name || null)){
     await pruefe(await sb.from('projekte').update({ web_name: wn }).eq('id', p.id).select());
@@ -3215,6 +3227,10 @@ async function oeffneBerechnung(id){
     var w = rechner(true);
     zeigeTafel('berechnung');
     w = await w;
+    /* Projekt inzwischen umbenannt: über die gespeicherte Zuordnung den aktuellen Namen einsetzen */
+    var akt = r.projekt_id ? S.projekte.filter(function(x){ return x.id === r.projekt_id; })[0] : null;
+    if (akt && r.eingaben && r.eingaben.auswahl && r.eingaben.auswahl['ib-projekt'] && r.eingaben.auswahl['ib-projekt'] !== akt.deckname)
+      r.eingaben.auswahl['ib-projekt'] = akt.deckname;
     w.ibEinsetzen(r.eingaben);
     if (w.ibBezeichnungNachziehen){ var f = w.document.getElementById('ib-bezeichnung'); w.ibBezeichnungNachziehen(f && f.value && f.value !== bezeichnungFuer(w)); }
     melde('Berechnung geöffnet');

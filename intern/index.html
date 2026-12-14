@@ -1074,6 +1074,21 @@ body.vorfuehren .re-zurueck-klein:hover{ opacity: 1; background: rgba(255,255,25
             </div>
           </div>
         </div>
+
+        <div class="panel">
+          <div class="panel-kopf">PDF-Dienst für die automatische Musterberechnung <span class="rechts" id="pd-status"></span></div>
+          <div class="panel-koerper">
+            <div class="raster">
+              <div class="zeile"><span class="bez">PDFShift-Schlüssel <small>aus pdfshift.io → Dashboard → API Keys. Wird nur gespeichert, nie wieder angezeigt.</small></span>
+                <input class="wert wert--links" id="pd-schluessel" type="password" autocomplete="off" placeholder="sk_…"></div>
+              <div class="zeile"><span class="bez">Testmodus <small>Ja = kostenlos, PDF mit Wasserzeichen. Nach Abo-Buchung auf Nein stellen.</small></span>
+                <select class="wert wert--rechts" id="pd-test"><option value="1">Ja</option><option value="0">Nein</option></select></div>
+            </div>
+            <div class="knopfreihe">
+              <button class="knopf" type="button" id="pd-speichern">PDF-Dienst speichern</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ============== PROTOKOLL ============== -->
@@ -2209,6 +2224,7 @@ async function speichereGrenz(){
    ZUGÄNGE
    ========================================================================= */
 function zeichneZugaenge(){
+  zeichnePdfDienst();
   var tb = $('zg-zeilen');
   if (!S.admin){
     tb.innerHTML = '<tr><td colspan="5" class="leer">Nur für die Verwaltung sichtbar.</td></tr>';
@@ -2251,6 +2267,27 @@ async function zugangAufruf(inhalt){
   return r.data;
 }
 
+/* ---- PDF-Dienst (PDFShift) für die automatische Musterberechnung ---- */
+async function zeichnePdfDienst(){
+  if (!S.admin){ $('pd-status').textContent = ''; return; }
+  var r = await sb.rpc('geheimnisse_status');
+  var d = r.error ? [] : r.data, k = d.filter(function(x){ return x.name === 'PDFSHIFT_API_KEY'; })[0],
+      t = d.filter(function(x){ return x.name === 'MB_PDF_TEST'; })[0];
+  $('pd-status').textContent = k ? 'Schlüssel hinterlegt am ' + new Date(k.geaendert).toLocaleString('de-DE', {dateStyle:'medium', timeStyle:'short'}) : 'noch kein Schlüssel';
+  $('pd-test').value = t && t.testmodus === false ? '0' : '1';
+}
+$('pd-speichern').addEventListener('click', async function(){
+  var k = this; k.disabled = true; k.classList.add('laedt');
+  try {
+    var wert = $('pd-schluessel').value.trim();
+    if (wert) await pruefe(await sb.rpc('setze_geheimnis', { p_name: 'PDFSHIFT_API_KEY', p_wert: wert }));
+    await pruefe(await sb.rpc('setze_geheimnis', { p_name: 'MB_PDF_TEST', p_wert: $('pd-test').value }));
+    $('pd-schluessel').value = '';
+    await zeichnePdfDienst();
+    melde('PDF-Dienst gespeichert');
+  } catch(err){ melde(fehlertext(err), true); }
+  k.disabled = false; k.classList.remove('laedt');
+});
 $('zg-einladen').addEventListener('click', function(){ $('zg-neu').hidden = !$('zg-neu').hidden; if (!$('zg-neu').hidden) $('zg-name').focus(); });
 $('zg-abbrechen').addEventListener('click', function(){ $('zg-neu').hidden = true; });
 $('zg-anlegen').addEventListener('click', async function(){
